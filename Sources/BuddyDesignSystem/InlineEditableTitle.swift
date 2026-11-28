@@ -34,26 +34,22 @@ public nonisolated enum InlineEdit {
         return trimmed
     }
 
-    static func editingRemainsAllowed(isEditing: Bool, editingAllowed: Bool) -> Bool {
-        isEditing && editingAllowed
-    }
 }
 
-/// Tracks whether an inline edit already owns the single commit slot. Both Return
-/// and focus loss can arrive in the same run-loop turn, so the event handler must
-/// claim the slot synchronously before it creates any asynchronous work.
-nonisolated struct InlineEditCommitGate {
-    private(set) var isClaimed = false
+/// Owns the commit slot so Return and focus loss cannot both start a save.
+nonisolated enum InlineTitleEditPhase {
+    case idle
+    case editing
+    case committing
 
-    mutating func claim() -> Bool {
-        guard !isClaimed else { return false }
-
-        isClaimed = true
+    mutating func claimCommit() -> Bool {
+        guard self == .editing else { return false }
+        self = .committing
         return true
     }
 
-    mutating func release() {
-        isClaimed = false
+    mutating func cancelEditing() {
+        if self == .editing { self = .idle }
     }
 }
 
@@ -72,10 +68,9 @@ public struct InlineEditableTitle: View {
     /// title (the host keeps the old value, so reverting is just leaving edit mode).
     private let onCommit: (String) async -> Bool
 
-    @State private var isEditing = false
+    @State private var editPhase = InlineTitleEditPhase.idle
     @State private var draft = ""
     @State private var isHovering = false
-    @State private var commitGate = InlineEditCommitGate()
     @FocusState private var fieldFocused: Bool
 
     /// While offline the app is read-only, so the title isn't editable (#321).
@@ -150,7 +145,7 @@ public struct InlineEditableTitle: View {
 
     public var body: some View {
         Group {
-            if InlineEdit.editingRemainsAllowed(isEditing: isEditing, editingAllowed: editingAllowed) {
+            if editPhase != .idle, editingAllowed {
                 editorField
             } else if editingAllowed {
                 editableTitle
@@ -222,16 +217,16 @@ public struct InlineEditableTitle: View {
             TextField(placeholder, text: $draft)
                 .textFieldStyle(.plain)
                 .focused($fieldFocused)
-                .disabled(commitGate.isClaimed)
+                .disabled(editPhase == .committing)
                 .lineLimit(1)
                 .frame(maxWidth: fieldWidth, alignment: .leading)
                 .onSubmit { requestCommit() }
                 // Commit when focus leaves the field (clicking elsewhere).
                 .onChange(of: fieldFocused) { _, focused in
-                    if !focused, isEditing { requestCommit() }
+                    if !focused, editPhase == .editing { requestCommit() }
                 }
 
-            if commitGate.isClaimed {
+            if editPhase == .committing {
                 ProgressView().controlSize(.small)
             }
         }
@@ -250,36 +245,37 @@ public struct InlineEditableTitle: View {
     }
 
     private func beginEditing() {
-        guard editingAllowed else { return }
+        guard editingAllowed, editPhase == .idle else { return }
 
         draft = title
-        isEditing = true
+        editPhase = .editing
         fieldFocused = true
     }
 
     private func requestCommit() {
-        guard InlineEdit.editingRemainsAllowed(isEditing: isEditing, editingAllowed: editingAllowed) else {
+        guard editingAllowed else {
             cancelEditing()
             return
         }
+        guard editPhase == .editing else { return }
         guard let value = InlineEdit.commitValue(original: title, edited: draft) else {
             // No change (or empty): just leave edit mode without writing.
-            isEditing = false
+            cancelEditing()
             return
         }
-        guard commitGate.claim() else { return }
+        guard editPhase.claimCommit() else { return }
 
         Task {
             let succeeded = await onCommit(value)
-            commitGate.release()
-            isEditing = false
+            editPhase = .idle
+            fieldFocused = false
             // On failure the host keeps the old title, so reverting is just leaving edit mode.
             _ = succeeded
         }
     }
 
     private func cancelEditing() {
-        isEditing = false
+        editPhase.cancelEditing()
         fieldFocused = false
     }
 }
