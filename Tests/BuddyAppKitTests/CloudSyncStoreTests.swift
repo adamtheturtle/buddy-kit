@@ -72,19 +72,22 @@ struct CloudSyncStoreTests {
     }
 
     @Test("iCloud activates once when availability appears after launch")
-    func unavailableToAvailableTransition() {
-        var state = CloudSyncActivationState()
+    func unavailableToAvailableTransition() throws {
+        var state = CloudSyncObservationState()
+        let initial = state.start()
+        let first = try #require(initial)
+        #expect(state.canActivate(first))
+        let activation = state.activate(first)
+        #expect(activation)
+        #expect(state.isCurrent(first))
+        #expect(!state.canActivate(first))
 
-        let initiallyUnavailable = state.consumeAvailability(false)
-        let firstAvailability = state.consumeAvailability(true)
-        let repeatedAvailability = state.consumeAvailability(true)
-        let laterUnavailability = state.consumeAvailability(false)
-        let secondAvailability = state.consumeAvailability(true)
-
-        #expect(!initiallyUnavailable)
-        #expect(firstAvailability)
-        #expect(!repeatedAvailability)
-        #expect(!laterUnavailability)
-        #expect(!secondAvailability)
+        state.stop()
+        let restarted = state.start()
+        let second = try #require(restarted)
+        let staleActivation = state.activate(first)
+        let newActivation = state.activate(second)
+        #expect(!staleActivation)
+        #expect(newActivation)
     }
 }
