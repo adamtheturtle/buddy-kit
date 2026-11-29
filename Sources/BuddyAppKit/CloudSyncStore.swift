@@ -35,7 +35,6 @@ public final class CloudSyncStore {
     /// Held so observation stays active until ``stop()`` explicitly tears it down.
     private var observerTask: Task<Void, Never>?
     private var identityObserverTask: Task<Void, Never>?
-    private var activationState = CloudSyncActivationState()
     private var observationState = CloudSyncObservationState()
     private var configuredUbiquityEntitlement = false
     private var dataByteLimit = 1_000_000
@@ -128,12 +127,11 @@ public final class CloudSyncStore {
         identityObserverTask = nil
         observerTask?.cancel()
         observerTask = nil
-        activationState.reset()
     }
 
     private func activateIfAvailable(generation: UInt64) {
-        guard observationState.isCurrent(generation),
-              activationState.consumeAvailability(isAvailable) else { return }
+        guard observationState.canActivate(generation), isAvailable,
+              observationState.activate(generation) else { return }
 
         // No object filter: the default KVS is the only poster of this notification, so
         // the name alone is exact — and the async sequence's `object:` wants a Sendable,
@@ -210,44 +208,48 @@ public final class CloudSyncStore {
     }
 }
 
-/// Tracks the one-way unavailable-to-available startup transition without touching
-/// iCloud, keeping lifecycle behavior deterministic and independently testable.
-nonisolated struct CloudSyncActivationState: Sendable {
-    private(set) var hasActivated = false
-
-    mutating func consumeAvailability(_ isAvailable: Bool) -> Bool {
-        guard isAvailable, !hasActivated else { return false }
-        hasActivated = true
-        return true
-    }
-
-    mutating func reset() {
-        hasActivated = false
-    }
-}
-
+/// Tracks the generation and its one-way activation without touching iCloud.
 nonisolated struct CloudSyncObservationState: Sendable {
-    private var generation: UInt64 = 0
-    private var isRunning = false
+    private enum Phase {
+        case stopped
+        case awaitingAvailability(UInt64)
+        case activated(UInt64)
+    }
+
+    private var phase = Phase.stopped
+    private var lastGeneration: UInt64 = 0
 
     var currentGeneration: UInt64? {
-        isRunning ? generation : nil
+        switch phase {
+        case .stopped: nil
+        case let .awaitingAvailability(generation), let .activated(generation): generation
+        }
     }
 
     mutating func start() -> UInt64? {
-        guard !isRunning else { return nil }
-        generation &+= 1
-        isRunning = true
-        return generation
+        guard case .stopped = phase else { return nil }
+        lastGeneration &+= 1
+        phase = .awaitingAvailability(lastGeneration)
+        return lastGeneration
     }
 
     mutating func stop() {
-        generation &+= 1
-        isRunning = false
+        phase = .stopped
     }
 
     func isCurrent(_ candidate: UInt64) -> Bool {
-        isRunning && candidate == generation
+        currentGeneration == candidate
+    }
+
+    func canActivate(_ candidate: UInt64) -> Bool {
+        guard case let .awaitingAvailability(generation) = phase else { return false }
+        return generation == candidate
+    }
+
+    mutating func activate(_ candidate: UInt64) -> Bool {
+        guard canActivate(candidate) else { return false }
+        phase = .activated(candidate)
+        return true
     }
 }
 
