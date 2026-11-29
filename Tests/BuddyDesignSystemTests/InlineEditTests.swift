@@ -36,22 +36,25 @@ struct InlineEditTests {
     }
 
     @Test nonisolated func `return-triggered focus loss cannot claim a second commit`() {
-        var gate = InlineEditCommitGate()
+        var phase = InlineTitleEditPhase.editing
 
         // Return claims the commit slot synchronously. SwiftUI can then report the
         // field's resulting focus loss before the asynchronous save finishes.
-        let returnClaimed = gate.claim()
-        let focusLossClaimed = gate.claim()
+        let returnClaimed = phase.claimCommit()
+        let focusLossClaimed = phase.claimCommit()
         #expect(returnClaimed)
         #expect(!focusLossClaimed)
 
-        gate.release()
-        let nextEditClaimed = gate.claim()
+        phase = .editing
+        let nextEditClaimed = phase.claimCommit()
         #expect(nextEditClaimed)
     }
 
     @Test nonisolated func `becoming read-only ends editing and blocks commit`() {
-        #expect(InlineEdit.editingRemainsAllowed(isEditing: true, editingAllowed: true))
-        #expect(!InlineEdit.editingRemainsAllowed(isEditing: true, editingAllowed: false))
+        var phase = InlineTitleEditPhase.editing
+        phase.cancelEditing()
+        #expect(phase == .idle)
+        let claimed = phase.claimCommit()
+        #expect(!claimed)
     }
 }
