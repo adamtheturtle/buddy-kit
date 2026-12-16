@@ -4,7 +4,7 @@
 //
 //  Coverage for the biometric-reveal decision (#642). The actual Touch ID / Face ID
 //  prompt can't run in tests, so this pins the pure gate (`shouldPrompt`). Mirrored from
-//  RankBuddy's `BiometricAuthTests`.
+//  HackerBuddy's `BiometricAuthTests`.
 //
 
 import BuddyAppKit

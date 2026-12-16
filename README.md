@@ -1,6 +1,6 @@
 # buddy-kit
 
-The service-agnostic shared foundation for the "buddy" family of macOS apps: [PadBuddy](https://github.com/adamtheturtle/coderpad-macos) (for CoderPad) and RankBuddy (for HackerRank).
+The service-agnostic shared foundation for the "buddy" family of macOS apps: [PadBuddy](https://github.com/adamtheturtle/padbuddy) (for CoderPad) and [HackerBuddy](https://github.com/adamtheturtle/hackerbuddy) (for HackerRank).
 Every product here is domain-free, so a sibling app can consume it unchanged.
 
 ## Products

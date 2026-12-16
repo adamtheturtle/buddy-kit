@@ -2,7 +2,7 @@
 //  AccountScopedTests.swift
 //  BuddyAppKitTests
 //
-//  Ported from the RankBuddy merge-loader suite (#17): account tagging, partial results
+//  Ported from the HackerBuddy merge-loader suite (#17): account tagging, partial results
 //  when an account fails, all-fail behaviour, and cross-account id distinctness, plus the
 //  generic AccountScoped id derivation (computed vs explicit).
 //

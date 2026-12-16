@@ -84,7 +84,7 @@ struct SearchGroundingTests {
         // PadBuddy nouns.
         #expect(SearchGrounding.filterStopWords.contains("pads"))
         #expect(SearchGrounding.filterStopWords.contains("questions"))
-        // RankBuddy nouns.
+        // HackerBuddy nouns.
         #expect(SearchGrounding.filterStopWords.contains("tests"))
         #expect(SearchGrounding.filterStopWords.contains("candidates"))
         #expect(SearchGrounding.filterStopWords.contains("team"))

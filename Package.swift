@@ -13,7 +13,7 @@ let buddySwiftSettings: [SwiftSetting] = [
 ]
 
 /// buddy-kit: the service-agnostic shared foundation for the "buddy" family of
-/// macOS apps (PadBuddy for CoderPad, RankBuddy for HackerRank). Each product is
+/// macOS apps (PadBuddy for CoderPad, HackerBuddy for HackerRank). Each product is
 /// domain-free so a sibling app can consume it unchanged:
 ///
 /// - `BuddyDesignSystem` — generic SwiftUI primitives: colour/spacing tokens, the
