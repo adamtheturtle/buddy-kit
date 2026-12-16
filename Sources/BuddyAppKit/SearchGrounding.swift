@@ -3,7 +3,7 @@
 //  BuddyAppKit
 //
 //  The pure natural-language grounding core shared by both apps' `SearchInterpreter`
-//  (PadBuddy #639, RankBuddy #91). An on-device model turns a plain request ("python
+//  (PadBuddy #639, HackerBuddy #91). An on-device model turns a plain request ("python
 //  pads from last week") into candidate filter values; the small model over-fills
 //  fields the request never named, so these pure checks keep a value only when the
 //  query actually supports it — turning the model into a candidate generator that
@@ -37,7 +37,7 @@ public nonisolated enum SearchGrounding {
     /// Words that name a filter concept rather than a list-item title, so they must
     /// never survive into the free-text search. Covers the list nouns, connectors, and
     /// the state/type/recency vocabulary both apps' models otherwise leave in the text.
-    /// The union of PadBuddy's and RankBuddy's stop-word sets: a superset word (e.g.
+    /// The union of PadBuddy's and HackerBuddy's stop-word sets: a superset word (e.g.
     /// "candidate", "team", "test") only ever helps strip a genuine filter concept, so
     /// sharing one list is safe for both.
     public static let filterStopWords: Set<String> = [
@@ -100,7 +100,7 @@ public nonisolated enum SearchGrounding {
     /// ("binary search") survives.
     ///
     /// Generalized over PadBuddy's `groundText(_:languages:ownerName:team:)` and
-    /// RankBuddy's `groundText(_:facetValueWords:)`: both build a drop set and run this
+    /// HackerBuddy's `groundText(_:facetValueWords:)`: both build a drop set and run this
     /// same whitespace-split / alphanumeric-key / membership filter, so the shared core
     /// takes the finished set and each app assembles its own.
     public static func groundText(raw: String, drop: Set<String>) -> String {

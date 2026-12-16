@@ -29,7 +29,7 @@ struct LanguageCatalogTests {
 
     @Test
     func `aliases from both apps resolve`() {
-        // RankBuddy-side aliases.
+        // HackerBuddy-side aliases.
         #expect("js".languageDisplayName == "JavaScript")
         #expect("ts".languageDisplayName == "TypeScript")
         #expect("postgres".languageDisplayName == "PostgreSQL")

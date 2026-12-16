@@ -4,9 +4,9 @@
 //
 //  A generic per-account token-health monitor (#643). Re-checks the current account's
 //  token on a timer so a token revoked mid-session surfaces its "unauthorized" banner
-//  without a section switch or relaunch (PadBuddy Accounts+Monitors, RankBuddy
+//  without a section switch or relaunch (PadBuddy Accounts+Monitors, HackerBuddy
 //  AccountHealthMonitor). The apps differ only in how they probe (PadBuddy hits
-//  `validateToken()`, RankBuddy hits `quota()`) and how they classify a rejection
+//  `validateToken()`, HackerBuddy hits `quota()`) and how they classify a rejection
 //  (`CoderPadError.isUnauthorized` vs `HackerRankError.http(401/403)`), so the generic
 //  core takes both as closures and owns the loop, the bucketing, and the verdict set.
 //
@@ -47,7 +47,7 @@ public final class AccountHealthMonitor<AccountID: Hashable & Sendable> {
     /// - Parameters:
     ///   - accountToCheck: The account id to probe this tick, or nil to skip.
     ///   - probe: Runs the liveness probe for that account; a light endpoint is best since
-    ///     it fires on every interval (PadBuddy uses `validateToken()`, RankBuddy `quota()`).
+    ///     it fires on every interval (PadBuddy uses `validateToken()`, HackerBuddy `quota()`).
     ///   - isUnauthorized: Classifies a thrown error as a token rejection vs a transient
     ///     failure, so only a real rejection flags the account.
     public init(accountToCheck: @escaping () -> AccountID?,

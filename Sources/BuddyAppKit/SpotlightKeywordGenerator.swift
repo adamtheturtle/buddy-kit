@@ -7,7 +7,7 @@
 //  lowercase keywords" instructions prompt with the item's brief, then split / trim /
 //  cap the reply into keywords. Extracted so the model round-trip lives once; each app
 //  keeps only its own brief construction and its own re-index loop (PadBuddy's
-//  IndexedEntity vs RankBuddy's raw CSSearchableItem).
+//  IndexedEntity vs HackerBuddy's raw CSSearchableItem).
 //
 //  CRITICAL: this uses the plain-text `respond(to:)` path, NOT `@Generable`. The
 //  `Generable.promptRepresentation` accessor the macro emits is absent on some shipping
