@@ -3,11 +3,48 @@
 //  BuddyDesignSystemTests
 //
 
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 @testable import BuddyDesignSystem
 import Testing
 
 @MainActor
 struct SyntaxHighlighterTests {
+    @Test("the cache preserves distinct Unicode spellings and all line endings")
+    func preservesBytes() async {
+        for value in ["é", "e\u{301}"] {
+            let code = "let name = \"\(value)\" // <>& 👋\r\n\tprint(name)\n"
+            let result = await SyntaxHighlighter.highlight(code, language: "swift", dark: false)
+            #expect(String(result.characters).utf8.elementsEqual(code.utf8))
+            #expect(result.runs.count > 1)
+        }
+    }
+
+    @Test("copying highlighted code produces RTF with the original text")
+    func richText() async throws {
+        let source = "let value = 42"
+        let result = await SyntaxHighlighter.rtf(source, language: "swift", dark: true)
+        let data = try #require(result)
+        let decoded = try NSAttributedString(
+            data: data, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil
+        )
+        #expect(decoded.string == source)
+        #expect(decoded.attribute(.foregroundColor, at: 0, effectiveRange: nil) != nil)
+    }
+
+    @Test("unrecognized, plain and oversized snippets stay plain")
+    func plainFallback() async {
+        for language in ["not-a-language", "text", "swift"] {
+            let source = language == "swift" ? String(repeating: "let x = 0\n", count: 4_001) : "let x = 0"
+            let result = await SyntaxHighlighter.highlight(source, language: language, dark: true)
+            #expect(result == AttributedString(source))
+            #expect(await SyntaxHighlighter.rtf(source, language: language, dark: true) == nil)
+        }
+    }
+
     @Test("plain text is returned without highlighting")
     func plainTextReturnsSource() async {
         let highlighted = await SyntaxHighlighter.highlight("hello", language: "text", dark: false)

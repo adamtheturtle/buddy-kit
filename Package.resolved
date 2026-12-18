@@ -1,5 +1,5 @@
 {
-  "originHash" : "8c5994c8e340c67a82e2fae17800c5e3bbee1a326110ee40179e10bc8d127639",
+  "originHash" : "d43291297217cf6103f509a57adcdcf7ea78af22fc03bd3d6e21a35f012d33cc",
   "pins" : [
     {
       "identity" : "highlightr",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "05e7fcc63b33925cd0c1faaa205cdd5681e7bbef",
         "version" : "2.3.0"
+      }
+    },
+    {
+      "identity" : "lrucache",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/nicklockwood/LRUCache",
+      "state" : {
+        "revision" : "f0570e943ea4445d258113ba73f50cb2b7e564ac",
+        "version" : "1.3.0"
       }
     },
     {

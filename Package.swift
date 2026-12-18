@@ -25,11 +25,11 @@ let buddySwiftSettings: [SwiftSetting] = [
 ///   https://github.com/adamtheturtle/FastList, the macOS pull-to-refresh bridge in
 ///   https://github.com/adamtheturtle/MacPullToRefresh, and the SwiftUI print/Save-as-PDF
 ///   core in https://github.com/adamtheturtle/PrintableView.)
-/// - `BuddyAppKit` — zero-coupling app utilities (pasteboard, URL opening,
+/// - `BuddyAppKit` — shared app utilities (pasteboard, URL opening,
 ///   reachability, a relative-date cache, multi-selection rules, a serial write
 ///   queue, a lenient array decoder, a generic Keychain account store, the
 ///   `DateWindow`/`NamedDateRange` list-filter primitives plus the `ListFilterCriteria`
-///   seam, a `RevisionMemo` recompute-on-signature-change cache, the iCloud
+///   seam, the iCloud
 ///   `CloudSyncMerge` strategies + `CloudSyncStore` key-value mirror, and the
 ///   `AccountScoped` merged-row type + `MergedLoader` per-account fan-out).
 /// - `BuddySparkleUpdater` — optional Sparkle-backed update UI for direct
@@ -59,7 +59,7 @@ let package = Package(
         // Backs the reusable `MarkdownText` view. Pinned to the exact version the apps
         // use so everything resolves to one Textual revision.
         .package(url: "https://github.com/adamtheturtle/textual", exact: "0.6.0"),
-        // Backs `SyntaxHighlighter`, matching the app's existing highlight.js wrapper.
+        .package(url: "https://github.com/nicklockwood/LRUCache", from: "1.3.0"),
         .package(url: "https://github.com/raspu/Highlightr", from: "2.3.0"),
         // Backs the optional `BuddySparkleUpdater` product. Keep it out of
         // `BuddyAppKit` so Mac App Store targets can use the core utilities without
@@ -72,6 +72,7 @@ let package = Package(
             dependencies: [
                 .product(name: "Flow", package: "SwiftUI-Flow"),
                 .product(name: "Textual", package: "textual"),
+                .product(name: "LRUCache", package: "LRUCache"),
                 .product(name: "Highlightr", package: "Highlightr")
             ],
             swiftSettings: buddySwiftSettings
@@ -83,6 +84,7 @@ let package = Package(
         ),
         .target(
             name: "BuddyAppKit",
+            dependencies: [.product(name: "LRUCache", package: "LRUCache")],
             swiftSettings: buddySwiftSettings
         ),
         .target(

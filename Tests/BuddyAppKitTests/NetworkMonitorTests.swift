@@ -1,19 +1,17 @@
-//
-//  NetworkMonitorTests.swift
-//  BuddyAppKitTests
-//
-
 @testable import BuddyAppKit
+import Network
 import Testing
 
+@MainActor
 struct NetworkMonitorTests {
-    @Test("reordered path delivery cannot publish a stale status")
-    func reorderedDeliveryDropsStaleStatus() {
-        let coalescer = NetworkStatusCoalescer()
-        let offlineGeneration = coalescer.enqueue(isOffline: true)
-        let onlineGeneration = coalescer.enqueue(isOffline: false)
-
-        #expect(coalescer.value(ifCurrent: onlineGeneration) == false)
-        #expect(coalescer.value(ifCurrent: offlineGeneration) == nil)
+    @Test func `only a satisfied path restores connectivity`() {
+        let monitor = NetworkMonitor()
+        #expect(!monitor.isOffline)
+        monitor.update(.unsatisfied)
+        #expect(monitor.isOffline)
+        monitor.update(.requiresConnection)
+        #expect(monitor.isOffline)
+        monitor.update(.satisfied)
+        #expect(!monitor.isOffline)
     }
 }
