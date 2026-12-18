@@ -37,24 +37,17 @@ public final class CloudSyncStore {
     private var identityObserverTask: Task<Void, Never>?
     private var observationState = CloudSyncObservationState()
     private var configuredUbiquityEntitlement = false
-    private var dataByteLimit = 1_000_000
     private let logger = Logger(subsystem: "BuddyAppKit", category: "CloudSyncStore")
 
     private init() {}
 
     /// The largest `Data` value accepted by mirror operations or returned by
     /// ``data(forKey:)``. Values above this cap are rejected and logged.
-    /// The default matches iCloud KVS's documented total-store byte quota.
-    public var maximumDataBytes: Int {
-        get { dataByteLimit }
-        set { dataByteLimit = max(0, newValue) }
-    }
+    let maximumDataBytes = 1_000_000
 
-    /// The shared iCloud KVS, accessed lazily and ONLY behind ``isAvailable`` — merely
-    /// referencing `NSUbiquitousKeyValueStore.default` without the ubiquity entitlement
-    /// logs "BUG IN CLIENT OF KVS: …", so it must never be touched on an unentitled build.
-    private var store: NSUbiquitousKeyValueStore {
-        .default
+    // Accessing .default on an unprovisioned build triggers a system diagnostic.
+    private var store: NSUbiquitousKeyValueStore? {
+        isAvailable ? .default : nil
     }
 
     /// Whether the app actually carries the `ubiquity-kvstore-identifier` entitlement.
@@ -130,7 +123,7 @@ public final class CloudSyncStore {
     }
 
     private func activateIfAvailable(generation: UInt64) {
-        guard observationState.canActivate(generation), isAvailable,
+        guard observationState.canActivate(generation), let store,
               observationState.activate(generation) else { return }
 
         // No object filter: the default KVS is the only poster of this notification, so
@@ -150,49 +143,31 @@ public final class CloudSyncStore {
         store.synchronize()
     }
 
-    /// Mirrors `data` to iCloud under `key`. No-op when iCloud is unavailable.
-    public func mirror(_ data: Data, forKey key: String) {
-        guard isAvailable else { return }
-        guard acceptsData(data, forKey: key, operation: "write") else { return }
-
-        store.set(data, forKey: key)
-    }
-
-    /// The cloud copy of `key`, or `nil` when absent or iCloud is unavailable.
     public func data(forKey key: String) -> Data? {
-        guard isAvailable else { return nil }
-
-        guard let data = store.data(forKey: key) else { return nil }
-        guard acceptsData(data, forKey: key, operation: "read") else { return nil }
-        return data
+        object(forKey: key) as? Data
     }
 
-    /// Mirrors a plist-type preference value (`String`/`Int`/`Bool`/`Data`/…) to iCloud,
-    /// or clears it when `value` is nil. No-op when unavailable.
-    public func mirrorObject(_ value: Any?, forKey key: String) {
-        guard isAvailable else { return }
-
+    /// Mirror a property list value, or remove the cloud copy for nil.
+    public func mirror(_ value: Any?, forKey key: String) {
+        guard let store else { return }
+        guard accepts(value, forKey: key) else { return }
         if let value {
-            if let data = value as? Data,
-               !acceptsData(data, forKey: key, operation: "write") { return }
             store.set(value, forKey: key)
         } else {
             store.removeObject(forKey: key)
         }
     }
 
-    /// The cloud copy of a plist-type preference value, or `nil` when absent or iCloud
-    /// is unavailable.
     public func object(forKey key: String) -> Any? {
-        guard isAvailable else { return nil }
-
-        return store.object(forKey: key)
+        let value = store?.object(forKey: key)
+        return accepts(value, forKey: key) ? value : nil
     }
 
-    private func acceptsData(_ data: Data, forKey key: String, operation: String) -> Bool {
-        guard CloudSyncDataSizePolicy.isWithinLimit(data, maximumBytes: dataByteLimit) else {
+    func accepts(_ value: Any?, forKey key: String) -> Bool {
+        guard let data = value as? Data else { return true }
+        guard data.count <= maximumDataBytes else {
             logger.error(
-                "Rejecting oversized iCloud data \(operation, privacy: .public) for key \(key, privacy: .public): \(data.count) bytes exceeds \(self.dataByteLimit)"
+                "Rejecting oversized iCloud data for key \(key, privacy: .public): \(data.count) bytes exceeds \(self.maximumDataBytes)"
             )
             return false
         }
@@ -256,11 +231,5 @@ nonisolated struct CloudSyncObservationState: Sendable {
 nonisolated enum CloudSyncEntitlementGate {
     static func allowsStore(runtimeDetected: Bool?, hostConfigured: Bool) -> Bool {
         runtimeDetected ?? hostConfigured
-    }
-}
-
-nonisolated enum CloudSyncDataSizePolicy {
-    static func isWithinLimit(_ data: Data, maximumBytes: Int) -> Bool {
-        maximumBytes >= 0 && data.count <= maximumBytes
     }
 }
