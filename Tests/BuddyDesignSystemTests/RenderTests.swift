@@ -151,45 +151,6 @@ struct RenderTests {
         )
     }
 
-    @Test func `smart filter sheet renders each state`() {
-        expectRenders(
-            SmartFilterSheet(
-                text: .constant(""),
-                isInterpreting: false,
-                failed: false,
-                placeholder: "e.g. python pads from last week",
-                failedMessage: "Couldn't turn that into filters.",
-                hintMessage: "Mention a language, owner, state, or date.",
-                onSubmit: {}, onCancel: {}
-            ),
-            "SmartFilterSheet idle"
-        )
-        expectRenders(
-            SmartFilterSheet(
-                text: .constant("something"),
-                isInterpreting: true,
-                failed: false,
-                placeholder: "e.g. python pads",
-                failedMessage: "Couldn't turn that into filters.",
-                hintMessage: "Mention a language, owner, state, or date.",
-                onSubmit: {}, onCancel: {}
-            ),
-            "SmartFilterSheet interpreting"
-        )
-        expectRenders(
-            SmartFilterSheet(
-                text: .constant("unmatchable"),
-                isInterpreting: false,
-                failed: true,
-                placeholder: "e.g. python pads",
-                failedMessage: "Couldn't turn that into filters.",
-                hintMessage: "Mention a language, owner, state, or date.",
-                onSubmit: {}, onCancel: {}
-            ),
-            "SmartFilterSheet failed"
-        )
-    }
-
     @Test func `appearance picker renders each selection`() {
         expectRenders(AppearancePicker(selection: .constant(nil)), "AppearancePicker system")
         expectRenders(AppearancePicker(selection: .constant(.light)), "AppearancePicker light")

@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import LRUCache
 
 /// Caches a date's relative ("2 hours ago") and absolute tooltip strings so list
 /// rows don't pay `Date.formatted(.relative:)`'s cost on every render.
@@ -24,9 +25,7 @@ public enum RelativeDateLabel {
         public let tooltip: String
     }
 
-    private static var cache: [Date: Labels] = [:]
-    private static var insertionOrder: [Date] = []
-    private static var nextEvictionIndex = 0
+    private static let cache = LRUCache<Date, Labels>(countLimit: cacheLimit)
     private static var bucket = 0
     /// Large enough to retain a full multi-thousand-row list while putting a
     /// strict ceiling on adversarial or long-running high-cardinality callers.
@@ -42,12 +41,10 @@ public enum RelativeDateLabel {
     static func labels(for date: Date, now: Date) -> Labels {
         let currentBucket = Int(now.timeIntervalSinceReferenceDate / bucketSeconds)
         if currentBucket != bucket {
-            cache.removeAll(keepingCapacity: true)
-            insertionOrder.removeAll(keepingCapacity: true)
-            nextEvictionIndex = 0
+            cache.removeAll()
             bucket = currentBucket
         }
-        if let hit = cache[date] {
+        if let hit = cache.value(forKey: date) {
             return hit
         }
 
@@ -55,15 +52,7 @@ public enum RelativeDateLabel {
             relative: date.formatted(.relative(presentation: .named)),
             tooltip: date.formatted(date: .long, time: .shortened)
         )
-        if cache.count == cacheLimit {
-            let evictedDate = insertionOrder[nextEvictionIndex]
-            cache.removeValue(forKey: evictedDate)
-            insertionOrder[nextEvictionIndex] = date
-            nextEvictionIndex = (nextEvictionIndex + 1) % cacheLimit
-        } else {
-            insertionOrder.append(date)
-        }
-        cache[date] = labels
+        cache.setValue(labels, forKey: date)
         return labels
     }
 
@@ -72,6 +61,6 @@ public enum RelativeDateLabel {
     }
 
     static func containsCachedLabels(for date: Date) -> Bool {
-        cache[date] != nil
+        cache.hasValue(forKey: date)
     }
 }

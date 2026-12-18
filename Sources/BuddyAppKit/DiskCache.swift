@@ -11,6 +11,7 @@
 
 import Foundation
 import os
+import Synchronization
 
 public nonisolated struct DiskCache: Sendable {
     /// The Application-Support-relative directory snapshots live under (e.g.
@@ -37,7 +38,7 @@ public nonisolated struct DiskCache: Sendable {
     /// Application Support is looked up and the cache directory created once per
     /// process per `directoryName`, not per operation.
     ///
-    /// `url(kind:account:)` runs on every load, save, delete, and `modificationDate`,
+    /// Snapshot resolution runs on every load, save, delete, and `modificationDate`,
     /// and a consumer's read path can call it twice — once for a freshness check and
     /// once for the load. So a `FileManager.urls(for:in:)` lookup and a
     /// `createDirectory` ran on every cache access, on paths the app hits for each
@@ -50,26 +51,27 @@ public nonisolated struct DiskCache: Sendable {
         self.maximumSnapshotBytes = max(0, maximumSnapshotBytes)
     }
 
-    private func url(kind: String, account: UUID) -> URL? {
+    private func withSnapshot<Result>(
+        kind: String, account: UUID, fallback: Result, _ operation: (URL) -> Result
+    ) -> Result {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+
         guard let resolved = Self.directories.resolve(relativePath: directoryName) else {
             logger.error("Rejecting unsafe DiskCache path")
-            return nil
+            return fallback
         }
         guard let snapshot = DiskCachePathPolicy.snapshotURL(
             directory: resolved.directory, root: resolved.root, kind: kind, account: account,
         ) else {
             logger.error("Rejecting unsafe DiskCache path")
-            return nil
+            return fallback
         }
-        return snapshot
+        return Self.pathLocks.withLock(for: snapshot) { operation(snapshot) }
     }
 
     public func load<T: Decodable>(_: T.Type, kind: String, account: UUID) -> T? {
-        operationLock.lock()
-        defer { operationLock.unlock() }
-
-        guard let url = url(kind: kind, account: account) else { return nil }
-        return Self.pathLocks.withLock(for: url) {
+        withSnapshot(kind: kind, account: account, fallback: nil) { url in
             guard let data = readSnapshot(at: url, kind: kind) else { return nil }
 
             do {
@@ -124,12 +126,7 @@ public nonisolated struct DiskCache: Sendable {
     }
 
     public func save(_ value: some Encodable, kind: String, account: UUID) {
-        operationLock.lock()
-        defer { operationLock.unlock() }
-
-        guard let url = url(kind: kind, account: account) else { return }
-
-        Self.pathLocks.withLock(for: url) {
+        withSnapshot(kind: kind, account: account, fallback: ()) { url in
             let data: Data
             do {
                 data = try encoder.encode(value)
@@ -144,7 +141,7 @@ public nonisolated struct DiskCache: Sendable {
                 // The directory is created once per process, so one removed out from
                 // under us would otherwise fail every later save. Recreate and retry
                 // once before reporting (#4766).
-                Self.directories.recreate(relativePath: directoryName)
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 do {
                     try data.write(to: url, options: .atomic)
                 } catch {
@@ -156,12 +153,7 @@ public nonisolated struct DiskCache: Sendable {
     }
 
     public func delete(kind: String, account: UUID) {
-        operationLock.lock()
-        defer { operationLock.unlock() }
-
-        guard let url = url(kind: kind, account: account) else { return }
-
-        Self.pathLocks.withLock(for: url) {
+        withSnapshot(kind: kind, account: account, fallback: ()) { url in
             try? FileManager.default.removeItem(at: url)
         }
     }
@@ -170,11 +162,7 @@ public nonisolated struct DiskCache: Sendable {
     /// Lets a reader (e.g. the headless MCP server, #520) judge freshness without loading
     /// and decoding the whole snapshot.
     public func modificationDate(kind: String, account: UUID) -> Date? {
-        operationLock.lock()
-        defer { operationLock.unlock() }
-
-        guard let url = url(kind: kind, account: account) else { return nil }
-        return Self.pathLocks.withLock(for: url) {
+        withSnapshot(kind: kind, account: account, fallback: nil) { url in
             guard let attributes = try? FileManager.default.attributesOfItem(
                 atPath: url.path,
             ) else { return nil }
@@ -184,42 +172,26 @@ public nonisolated struct DiskCache: Sendable {
 }
 
 /// Memoizes each cache directory's resolution and creation for the process.
-private final nonisolated class DiskCacheDirectories: @unchecked Sendable {
-    struct Resolved {
+private final nonisolated class DiskCacheDirectories: Sendable {
+    struct Resolved: Sendable {
         let root: URL
         let directory: URL
     }
 
-    private let lock = NSLock()
-    private var resolved: [String: Resolved] = [:]
+    private let resolved = Mutex<[String: Resolved]>([:])
 
     func resolve(relativePath: String) -> Resolved? {
-        lock.lock()
-        defer { lock.unlock() }
+        resolved.withLock { entries in
+            if let cached = entries[relativePath] { return cached }
+            guard let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
+                  let directory = DiskCachePathPolicy.directoryURL(root: root, relativePath: relativePath)
+            else { return nil }
 
-        if let cached = resolved[relativePath] {
-            return cached
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let entry = Resolved(root: root, directory: directory)
+            entries[relativePath] = entry
+            return entry
         }
-
-        guard let root = FileManager.default.urls(for: .applicationSupportDirectory,
-                                                  in: .userDomainMask).first,
-            let directory = DiskCachePathPolicy.directoryURL(root: root, relativePath: relativePath)
-        else { return nil }
-
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let entry = Resolved(root: root, directory: directory)
-        resolved[relativePath] = entry
-        return entry
-    }
-
-    /// Re-creates a memoized directory that has since been removed.
-    func recreate(relativePath: String) {
-        lock.lock()
-        let directory = resolved[relativePath]?.directory
-        lock.unlock()
-        guard let directory else { return }
-
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 }
 
@@ -232,44 +204,29 @@ private final nonisolated class DiskCacheDirectories: @unchecked Sendable {
 /// process, which pairs collided changed from run to run. Locks are created on
 /// demand and dropped when their last holder leaves, so the table stays as small as
 /// the work in flight rather than retaining a key per snapshot ever touched.
-private final nonisolated class DiskCachePathLocks: @unchecked Sendable {
-    private struct Entry {
-        let lock: NSLock
-        var users: Int
+private final nonisolated class DiskCachePathLocks: Sendable {
+    private struct Entry: Sendable {
+        let lock = NSLock()
+        var users = 0
     }
 
-    private let tableLock = NSLock()
-    private var entries: [String: Entry] = [:]
+    private let entries = Mutex<[String: Entry]>([:])
 
-    func withLock<Result>(for url: URL, _ operation: () throws -> Result) rethrows -> Result {
+    func withLock<Result>(for url: URL, _ operation: () -> Result) -> Result {
         let key = url.standardizedFileURL.path
-        let lock = retainLock(for: key)
-        lock.lock()
-        defer {
-            lock.unlock()
-            releaseLock(for: key)
+        let lock = entries.withLock { table in
+            var entry = table[key] ?? Entry()
+            entry.users += 1
+            table[key] = entry
+            return entry.lock
         }
-        return try operation()
-    }
-
-    private func retainLock(for key: String) -> NSLock {
-        tableLock.lock()
-        defer { tableLock.unlock() }
-
-        var entry = entries[key] ?? Entry(lock: NSLock(), users: 0)
-        entry.users += 1
-        entries[key] = entry
-        return entry.lock
-    }
-
-    private func releaseLock(for key: String) {
-        tableLock.lock()
-        defer { tableLock.unlock() }
-
-        guard var entry = entries[key] else { return }
-
-        entry.users -= 1
-        entries[key] = entry.users > 0 ? entry : nil
+        defer {
+            entries.withLock { table in
+                table[key]?.users -= 1
+                if table[key]?.users == 0 { table[key] = nil }
+            }
+        }
+        return lock.withLock(operation)
     }
 }
 
