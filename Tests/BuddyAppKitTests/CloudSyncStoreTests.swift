@@ -8,27 +8,15 @@ import Foundation
 import Testing
 
 struct CloudSyncStoreTests {
-    @Test("cloud data reads reject values above the configured byte cap")
-    func dataReadSizeLimit() {
-        let limit = 4
-
-        #expect(CloudSyncDataSizePolicy.isWithinLimit(
-            Data(repeating: 0, count: limit), maximumBytes: limit
-        ))
-        #expect(!CloudSyncDataSizePolicy.isWithinLimit(
-            Data(repeating: 0, count: limit + 1), maximumBytes: limit
-        ))
-        #expect(!CloudSyncDataSizePolicy.isWithinLimit(Data(), maximumBytes: -1))
-    }
-
-    @Test("cloud data writes reject values above the configured byte cap")
-    func dataWriteSizeLimit() {
-        let limit = 8
-
-        let boundaryValue = Data(repeating: 1, count: limit)
-        let oversizedValue = Data(repeating: 1, count: limit + 1)
-        #expect(CloudSyncDataSizePolicy.isWithinLimit(boundaryValue, maximumBytes: limit))
-        #expect(!CloudSyncDataSizePolicy.isWithinLimit(oversizedValue, maximumBytes: limit))
+    @Test("cloud reads and writes bound data and accept scalars and removals")
+    @MainActor
+    func valueLimit() {
+        let store = CloudSyncStore.shared
+        let limit = store.maximumDataBytes
+        #expect(store.accepts(Data(count: limit), forKey: "boundary"))
+        #expect(!store.accepts(Data(count: limit + 1), forKey: "oversized"))
+        #expect(store.accepts(42, forKey: "revision"))
+        #expect(store.accepts(nil, forKey: "removed"))
     }
 
     @Test("stopped observation rejects queued and prior-generation changes")

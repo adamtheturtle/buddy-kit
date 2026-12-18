@@ -30,22 +30,22 @@ private func makeStore(
     onRemoved: @escaping @MainActor (MockAccount) -> Void = { _ in },
     onRekeyed: @escaping @MainActor (MockAccount) -> Void = { _ in }
 ) -> KeychainAccountStore<MockAccount> {
-    let config = KeychainAccountStore<MockAccount>.Config(
+    var config = KeychainAccountStore<MockAccount>.Config(
         keychain: KeychainStore(service: "test.buddyappkit.unused", logger: Logger(subsystem: "test", category: "x")),
         accountsKey: "accounts",
         currentIDDefaultsKey: "current",
         showAllAccountsDefaultsKey: "showAll",
         encode: { _ in nil },
         decode: { _ in [] },
-        isTestingMode: true,
-        seedForTesting: { seed },
-        migrateIfEmpty: { nil },
-        onAccountsChanged: onAccountsChanged,
-        onCurrentChanged: { _ in },
-        onRemoved: onRemoved,
-        onRekeyed: onRekeyed,
-        logger: Logger(subsystem: "test", category: "x")
+        inMemoryAccounts: seed
     )
+    config.onAccountsChanged = onAccountsChanged
+    config.onRemoved = onRemoved
+    config.onRekeyed = onRekeyed
+    config.readAccounts = { _, _ in
+        Issue.record("In-memory store accessed the Keychain")
+        return .notFound
+    }
     return KeychainAccountStore(config: config)
 }
 
@@ -65,16 +65,13 @@ struct KeychainAccountStoreTests {
         #expect(KeychainReadResult.classify(
             status: errSecMissingEntitlement, data: nil
         ) == .failure(errSecMissingEntitlement))
-        #expect(KeychainReadResult.notFound.allowsEmptyStoreMigration)
-        #expect(!KeychainReadResult.failure(errSecInteractionNotAllowed).allowsEmptyStoreMigration)
     }
 
     @Test
     func `startup read failure is surfaced and cannot trigger migration`() {
         var migrationRan = false
-        var reportedStatus: OSStatus?
         let unique = UUID().uuidString
-        let config = KeychainAccountStore<MockAccount>.Config(
+        var config = KeychainAccountStore<MockAccount>.Config(
             keychain: KeychainStore(
                 service: "test.buddyappkit.unused", logger: Logger(subsystem: "test", category: "x")
             ),
@@ -83,27 +80,44 @@ struct KeychainAccountStoreTests {
             showAllAccountsDefaultsKey: "showAll-\(unique)",
             encode: { _ in nil },
             decode: { _ in [] },
-            isTestingMode: false,
-            seedForTesting: { [] },
-            migrateIfEmpty: {
-                migrationRan = true
-                return []
-            },
-            onAccountsChanged: { _ in },
-            onCurrentChanged: { _ in },
-            onRemoved: { _ in },
-            onRekeyed: { _ in },
-            logger: Logger(subsystem: "test", category: "x"),
-            readAccounts: { _, _ in .failure(errSecInteractionNotAllowed) },
-            onReadFailure: { reportedStatus = $0 }
+            inMemoryAccounts: nil
         )
+        config.migrateIfEmpty = {
+            migrationRan = true
+            return []
+        }
+        config.readAccounts = { _, _ in .failure(errSecInteractionNotAllowed) }
 
         let store = KeychainAccountStore(config: config)
 
         #expect(store.accounts.isEmpty)
         #expect(store.readFailureStatus == errSecInteractionNotAllowed)
-        #expect(reportedStatus == errSecInteractionNotAllowed)
         #expect(!migrationRan)
+    }
+
+    @Test("An existing empty snapshot cannot trigger legacy migration")
+    func existingSnapshot() {
+        let unique = UUID().uuidString
+        var config = KeychainAccountStore<MockAccount>.Config(
+            keychain: KeychainStore(service: "test.unused", logger: Logger()),
+            accountsKey: "accounts",
+            currentIDDefaultsKey: "current-\(unique)",
+            showAllAccountsDefaultsKey: "all-\(unique)",
+            encode: { _ in nil },
+            decode: { _ in [] },
+            inMemoryAccounts: nil
+        )
+        config.readAccounts = { _, _ in .value(Data()) }
+        var migrations = 0
+        config.migrateIfEmpty = {
+            migrations += 1
+            return nil
+        }
+        _ = KeychainAccountStore(config: config)
+        #expect(migrations == 0)
+        config.readAccounts = { _, _ in .notFound }
+        _ = KeychainAccountStore(config: config)
+        #expect(migrations == 1)
     }
 
     @Test

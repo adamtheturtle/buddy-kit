@@ -45,30 +45,18 @@ public final class KeychainAccountStore<Account: StorableAccount> {
         public var showAllAccountsDefaultsKey: String
         public var encode: @MainActor ([Account]) -> Data?
         public var decode: @MainActor (Data) -> [Account]
-        /// True under the app's UI-testing launch: the store seeds from `seedForTesting`
-        /// and skips ALL persistence, so tests run from a deterministic state and never
-        /// touch real accounts or the login keychain.
-        public var isTestingMode: Bool
-        public var seedForTesting: @MainActor () -> [Account]
-        /// One-time migration from older storage, run only when no accounts load and not
-        /// testing. Returns the migrated accounts (and performs its own cleanup), or nil.
-        public var migrateIfEmpty: @MainActor () -> [Account]?
-        public var onAccountsChanged: @MainActor ([Account]) -> Void
-        public var onCurrentChanged: @MainActor (Account?) -> Void
-        /// Receives the removed account itself (not just its id): app caches keyed
-        /// by the account's credentials (server + API key) can only be purged with
-        /// the full value in hand.
-        public var onRemoved: @MainActor (Account) -> Void
-        /// Receives the account's *previous* value, whose old credentials the app
-        /// must purge; the updated value is already in `accounts`.
-        public var onRekeyed: @MainActor (Account) -> Void
-        public var logger: Logger
-        /// Reports completion of each asynchronous accounts Keychain mutation on the main actor.
-        public var onPersistenceResult: @MainActor (Bool) -> Void
-        /// Injectable typed read used at startup. The default reads the configured Keychain.
-        public var readAccounts: @MainActor (KeychainStore, String) -> KeychainReadResult
-        /// Surfaces a startup Keychain failure so the host can present recovery UI.
-        public var onReadFailure: @MainActor (OSStatus) -> Void
+        /// A non-nil seed (including an empty array) disables Keychain and defaults access.
+        let inMemoryAccounts: [Account]?
+        /// Called only when the Keychain item is definitively absent.
+        public var migrateIfEmpty: @MainActor () -> [Account]? = { nil }
+        public var onAccountsChanged: @MainActor ([Account]) -> Void = { _ in }
+        public var onCurrentChanged: @MainActor (Account?) -> Void = { _ in }
+        public var onRemoved: @MainActor (Account) -> Void = { _ in }
+        /// Receives the previous account so its cached credentials can be invalidated.
+        public var onRekeyed: @MainActor (Account) -> Void = { _ in }
+        public var onPersistenceResult: @MainActor (Bool) -> Void = { _ in }
+
+        var readAccounts: @MainActor (KeychainStore, String) -> KeychainReadResult = { $0.read(account: $1) }
 
         public init(
             keychain: KeychainStore,
@@ -77,19 +65,7 @@ public final class KeychainAccountStore<Account: StorableAccount> {
             showAllAccountsDefaultsKey: String,
             encode: @escaping @MainActor ([Account]) -> Data?,
             decode: @escaping @MainActor (Data) -> [Account],
-            isTestingMode: Bool,
-            seedForTesting: @escaping @MainActor () -> [Account],
-            migrateIfEmpty: @escaping @MainActor () -> [Account]?,
-            onAccountsChanged: @escaping @MainActor ([Account]) -> Void,
-            onCurrentChanged: @escaping @MainActor (Account?) -> Void,
-            onRemoved: @escaping @MainActor (Account) -> Void,
-            onRekeyed: @escaping @MainActor (Account) -> Void,
-            logger: Logger,
-            onPersistenceResult: @escaping @MainActor (Bool) -> Void = { _ in },
-            readAccounts: @escaping @MainActor (KeychainStore, String) -> KeychainReadResult = {
-                $0.read(account: $1)
-            },
-            onReadFailure: @escaping @MainActor (OSStatus) -> Void = { _ in }
+            inMemoryAccounts: [Account]?
         ) {
             self.keychain = keychain
             self.accountsKey = accountsKey
@@ -97,17 +73,7 @@ public final class KeychainAccountStore<Account: StorableAccount> {
             self.showAllAccountsDefaultsKey = showAllAccountsDefaultsKey
             self.encode = encode
             self.decode = decode
-            self.isTestingMode = isTestingMode
-            self.seedForTesting = seedForTesting
-            self.migrateIfEmpty = migrateIfEmpty
-            self.onAccountsChanged = onAccountsChanged
-            self.onCurrentChanged = onCurrentChanged
-            self.onRemoved = onRemoved
-            self.onRekeyed = onRekeyed
-            self.logger = logger
-            self.onPersistenceResult = onPersistenceResult
-            self.readAccounts = readAccounts
-            self.onReadFailure = onReadFailure
+            self.inMemoryAccounts = inMemoryAccounts
         }
     }
 
@@ -187,13 +153,12 @@ public final class KeychainAccountStore<Account: StorableAccount> {
 
     public init(config: Config) {
         self.config = config
-        if config.isTestingMode {
-            accounts = Self.repairDuplicateAccountIDs(config.seedForTesting())
+        if let seed = config.inMemoryAccounts {
+            accounts = Self.repairDuplicateAccountIDs(seed)
             currentAccountID = accounts.first?.accountID
             return
         }
         let readResult = config.readAccounts(config.keychain, config.accountsKey)
-        launchReadFailed = !readResult.allowsDeletingStore
         let stored: [Account]
         switch readResult {
         case let .value(data):
@@ -203,7 +168,7 @@ public final class KeychainAccountStore<Account: StorableAccount> {
         case let .failure(status):
             stored = []
             readFailureStatus = status
-            config.onReadFailure(status)
+            launchReadFailed = true
         }
         let loaded = Self.repairDuplicateAccountIDs(stored)
         var shouldPersistRepair = loaded.count != stored.count
@@ -216,8 +181,7 @@ public final class KeychainAccountStore<Account: StorableAccount> {
             currentAccountID = loaded.first?.accountID
         }
 
-        if readResult.allowsEmptyStoreMigration,
-           loaded.isEmpty,
+        if case .notFound = readResult,
            let migrated = config.migrateIfEmpty(),
            !migrated.isEmpty {
             let repairedMigration = Self.repairDuplicateAccountIDs(migrated)
@@ -276,13 +240,13 @@ public final class KeychainAccountStore<Account: StorableAccount> {
     }
 
     private func persistAccounts() {
-        guard !config.isTestingMode else { return }
+        guard config.inMemoryAccounts == nil else { return }
 
         // An empty snapshot after a failed launch read is not a removal, and deleting
         // on the strength of it destroys every stored credential (#4726). The read
         // failure is already surfaced through `readFailureStatus`.
         if accounts.isEmpty, launchReadFailed {
-            config.logger.error("Refusing to delete the stored accounts after a failed Keychain read")
+            config.keychain.logger.error("Refusing to delete the stored accounts after a failed Keychain read")
             return
         }
 
@@ -293,28 +257,27 @@ public final class KeychainAccountStore<Account: StorableAccount> {
         // then hand only the resulting `Data` to the background write — so the account
         // model never has to cross actors. Writes stay ordered via the queue so a slower
         // earlier write can't overwrite a newer snapshot.
+        let snapshot: Data?
         if accounts.isEmpty {
-            writeQueue.enqueue(priority: .userInitiated) { [weak self] in
-                let succeeded = keychain.delete(account: key)
-                Task { @MainActor in
-                    self?.applyPersistenceResult(succeeded, generation: generation)
-                }
+            snapshot = nil
+        } else {
+            guard let data = config.encode(accounts) else {
+                keychain.logger.error("Failed to encode accounts snapshot")
+                guard persistenceResults.apply(succeeded: false, generation: generation) else { return }
+                persistenceFailed = true
+                return
             }
-            return
-        }
-        // A non-empty snapshot supersedes whatever could not be read, so a later
-        // removal is a genuine one.
-        launchReadFailed = false
-        guard let data = config.encode(accounts) else {
-            config.logger.error("Failed to encode accounts snapshot")
-            if persistenceResults.apply(succeeded: false, generation: generation) {
-                persistenceFailed = persistenceResults.failed
-            }
-            return
+            launchReadFailed = false
+            snapshot = data
         }
 
         writeQueue.enqueue(priority: .userInitiated) { [weak self] in
-            let succeeded = keychain.write(data, account: key)
+            let succeeded: Bool
+            if let snapshot {
+                succeeded = keychain.write(snapshot, account: key)
+            } else {
+                succeeded = keychain.delete(account: key)
+            }
             // Surface the outcome on the main actor: a failed write means the edit
             // the UI just accepted will revert on relaunch, which the store must
             // not keep to itself.
@@ -339,17 +302,13 @@ public final class KeychainAccountStore<Account: StorableAccount> {
     }
 
     private func persistCurrentID() {
-        guard !config.isTestingMode else { return }
+        guard config.inMemoryAccounts == nil else { return }
 
-        if let id = currentAccountID {
-            UserDefaults.standard.set(id.uuidString, forKey: config.currentIDDefaultsKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: config.currentIDDefaultsKey)
-        }
+        UserDefaults.standard.set(currentAccountID?.uuidString, forKey: config.currentIDDefaultsKey)
     }
 
     private func persistShowAllAccounts() {
-        guard !config.isTestingMode else { return }
+        guard config.inMemoryAccounts == nil else { return }
 
         UserDefaults.standard.set(showAllAccounts, forKey: config.showAllAccountsDefaultsKey)
     }
