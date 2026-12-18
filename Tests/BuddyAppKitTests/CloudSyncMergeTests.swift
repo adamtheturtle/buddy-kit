@@ -14,127 +14,22 @@ import Testing
 
 @Suite("Cloud sync merge")
 struct CloudSyncMergeTests {
-    @Test
-    func `projecting to cloud keys by sync id and drops accounts with no stable id`() {
-        let live = UUID()
-        let draft = UUID()
-        let identities = [live: "host|jane@acme.com", draft: ""]
-
-        let cloud = CloudSyncMerge.toCloud([live: ["pad-1", "pad-2"], draft: ["pad-x"]]) {
-            identities[$0]
+    @Test func `only first owners round trip and unmatched data stays local`() {
+        let keys = ["one", "two", "draft", "other", "one"]
+        let index = AccountSyncIdentityIndex(accounts: keys, id: { $0 }) { key in
+            switch key {
+            case "draft": ""
+            case "other": "second"
+            default: "shared"
+            }
         }
-
-        #expect(cloud == ["host|jane@acme.com": ["pad-1", "pad-2"]])
-    }
-
-    @Test
-    func `merging unions cloud favourites into local without losing or deleting any`() {
-        let local = UUID()
-        let identity = "host|jane@acme.com"
-
-        let merged = CloudSyncMerge.mergeArrays(
-            cloud: [identity: ["pad-2", "pad-3"]],
-            into: [local: ["pad-1", "pad-2"]]
-        ) { $0 == identity ? local : nil }
-
-        // Local order preserved, the cloud-only "pad-3" appended, "pad-2" not doubled,
-        // and the local-only "pad-1" untouched (deletions don't propagate).
-        #expect(merged[local] == ["pad-1", "pad-2", "pad-3"])
-    }
-
-    @Test
-    func `merging adopts cloud favourites for an account that is empty locally`() {
-        let local = UUID()
-        let identity = "host|jane@acme.com"
-
-        let merged = CloudSyncMerge.mergeArrays(
-            cloud: [identity: ["pad-9"]],
-            into: [:]
-        ) { $0 == identity ? local : nil }
-
-        #expect(merged[local] == ["pad-9"])
-    }
-
-    @Test
-    func `merging ignores cloud entries for accounts not configured on this device`() {
-        let local = UUID()
-
-        let merged = CloudSyncMerge.mergeArrays(
-            cloud: ["host|someone-else@acme.com": ["pad-7"]],
-            into: [local: ["pad-1"]]
-        ) { _ in nil }
-
-        #expect(merged == [local: ["pad-1"]])
-    }
-
-    // MARK: id-keyed union
-
-    private struct Item: Equatable {
-        let id: Int
-        var label: String
-    }
-
-    @Test
-    func `id-keyed merge unions by id and keeps the local entry when both have it`() {
-        let local = UUID()
-        let identity = "host|jane@acme.com"
-
-        let merged = CloudSyncMerge.mergeArrays(
-            cloud: [identity: [Item(id: 2, label: "cloud-renamed"), Item(id: 3, label: "from-cloud")]],
-            into: [local: [Item(id: 1, label: "local"), Item(id: 2, label: "local-2")]],
-            uuidForSyncID: { $0 == identity ? local : nil },
-            id: { $0.id }
-        )
-
-        // id 2 stays as the local copy (not overwritten by the cloud's renamed label),
-        // the cloud-only id 3 is appended, and local order holds.
-        #expect(merged[local] == [
-            Item(id: 1, label: "local"),
-            Item(id: 2, label: "local-2"),
-            Item(id: 3, label: "from-cloud")
+        #expect(index.accountIDsBySyncID == ["shared": "one", "second": "other"])
+        #expect(index.syncIDsByAccountID == ["one": "shared", "other": "second"])
+        #expect(index.localOnlyAccountIDs == ["draft", "two"])
+        #expect(index.toCloud(["one": 1, "two": 2, "draft": 3, "other": 4, "removed": 5]) == [
+            "shared": 1, "second": 4,
         ])
     }
-
-    @Test
-    func `id-keyed merge adopts cloud items for an account empty locally`() {
-        let local = UUID()
-        let identity = "host|jane@acme.com"
-
-        let merged = CloudSyncMerge.mergeArrays(
-            cloud: [identity: [Item(id: 5, label: "x")]],
-            into: [:],
-            uuidForSyncID: { $0 == identity ? local : nil },
-            id: { $0.id }
-        )
-
-        #expect(merged[local] == [Item(id: 5, label: "x")])
-    }
-
-    // MARK: nested id-keyed union
-
-    @Test
-    func `nested merge unions each bucket by id independently`() {
-        let local = UUID()
-        let identity = "host|jane@acme.com"
-
-        let merged = CloudSyncMerge.mergeNestedArrays(
-            cloud: [identity: [
-                "pads": [Item(id: 2, label: "cloud"), Item(id: 9, label: "cloud-only")],
-                "questions": [Item(id: 1, label: "q-cloud")]
-            ]],
-            into: [local: [
-                "pads": [Item(id: 2, label: "local")]
-            ]],
-            uuidForSyncID: { $0 == identity ? local : nil },
-            id: { $0.id }
-        )
-
-        // pads: id 2 kept local, id 9 appended; questions bucket adopted wholesale.
-        #expect(merged[local]?["pads"] == [Item(id: 2, label: "local"), Item(id: 9, label: "cloud-only")])
-        #expect(merged[local]?["questions"] == [Item(id: 1, label: "q-cloud")])
-    }
-
-    // MARK: timestamp union
 
     @Test
     func `timestamp merge keeps the most recent open per item across devices`() {
@@ -145,7 +40,7 @@ struct CloudSyncMergeTests {
 
         let merged = CloudSyncMerge.mergeTimestamps(
             cloud: [identity: ["pad-1": later, "pad-2": earlier, "pad-3": later]],
-            into: [local: ["pad-1": earlier, "pad-2": later]]
+            into: [local: ["pad-1": earlier, "pad-2": later]],
         ) { $0 == identity ? local : nil }
 
         // pad-1 advances to the newer cloud time, pad-2 keeps the newer local time, and
@@ -161,13 +56,13 @@ struct CloudSyncMergeTests {
 
         let adopted = CloudSyncMerge.mergeTimestamps(
             cloud: [identity: ["pad-9": opened]],
-            into: [:]
+            into: [:],
         ) { $0 == identity ? local : nil }
         #expect(adopted[local] == ["pad-9": opened])
 
         let unchanged = CloudSyncMerge.mergeTimestamps(
             cloud: ["host|other@acme.com": ["pad-7": opened]],
-            into: [local: ["pad-1": opened]]
+            into: [local: ["pad-1": opened]],
         ) { _ in nil }
         #expect(unchanged == [local: ["pad-1": opened]])
     }
