@@ -1,5 +1,5 @@
 {
-  "originHash" : "d43291297217cf6103f509a57adcdcf7ea78af22fc03bd3d6e21a35f012d33cc",
+  "originHash" : "550b050430acc2f8f9b3534718c67b77cdb3473bcd3d48da5f34dea5f4ab192c",
   "pins" : [
     {
       "identity" : "highlightr",
@@ -29,39 +29,12 @@
       }
     },
     {
-      "identity" : "swift-concurrency-extras",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/pointfreeco/swift-concurrency-extras",
-      "state" : {
-        "revision" : "a90e2e40a7a840a853dd29e57cbef5dbb72c9d5b",
-        "version" : "1.4.0"
-      }
-    },
-    {
       "identity" : "swiftui-flow",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tevelee/SwiftUI-Flow",
       "state" : {
         "revision" : "196e7256758333914eb2313e349032fcd057ba6e",
         "version" : "3.5.5"
-      }
-    },
-    {
-      "identity" : "swiftui-math",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/gonzalezreal/swiftui-math",
-      "state" : {
-        "revision" : "0b5c2cfaaec8d6193db206f675048eeb5ce95f71",
-        "version" : "0.1.0"
-      }
-    },
-    {
-      "identity" : "textual",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/adamtheturtle/textual",
-      "state" : {
-        "revision" : "b8fa39f6b6e48a834a36547eac1028a4bd1c84df",
-        "version" : "0.6.0"
       }
     }
   ],

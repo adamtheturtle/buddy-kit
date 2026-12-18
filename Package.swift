@@ -56,9 +56,6 @@ let package = Package(
         // Backs the reusable `FlowLayout` wrapper. Pinned to the same major the apps
         // use so everything resolves to one Flow version.
         .package(url: "https://github.com/tevelee/SwiftUI-Flow", from: "3.4.0"),
-        // Backs the reusable `MarkdownText` view. Pinned to the exact version the apps
-        // use so everything resolves to one Textual revision.
-        .package(url: "https://github.com/adamtheturtle/textual", exact: "0.6.0"),
         .package(url: "https://github.com/nicklockwood/LRUCache", from: "1.3.0"),
         .package(url: "https://github.com/raspu/Highlightr", from: "2.3.0"),
         // Backs the optional `BuddySparkleUpdater` product. Keep it out of
@@ -71,7 +68,6 @@ let package = Package(
             name: "BuddyDesignSystem",
             dependencies: [
                 .product(name: "Flow", package: "SwiftUI-Flow"),
-                .product(name: "Textual", package: "textual"),
                 .product(name: "LRUCache", package: "LRUCache"),
                 .product(name: "Highlightr", package: "Highlightr")
             ],
