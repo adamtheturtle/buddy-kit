@@ -74,7 +74,9 @@ public struct FilterStrip<Content: View>: View {
                     .labelStyle(.iconOnly)
                     .font(.title3)
                 }
-                .toggleStyle(.button)
+                #if !os(tvOS)
+                    .toggleStyle(.button)
+                #endif
                 .buttonStyle(.borderless)
                 .touchTarget()
                 .help(expanded ? fewer : more)
