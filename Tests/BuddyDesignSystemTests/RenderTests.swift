@@ -34,6 +34,27 @@ struct RenderTests {
         #expect((size?.width ?? 0) > 0 && (size?.height ?? 0) > 0, label)
     }
 
+    @Test func `selection prompt fits narrow detail panes`() {
+        let prompt = SelectionPrompt(title: Text("Select a question"), symbol: "questionmark.bubble",
+                                     hint: Text("Use the arrow keys"))
+        for width in [180.0, 560.0] {
+            let size = renderSize(prompt.frame(width: width, height: 300))
+            #expect(size == CGSize(width: width, height: 300))
+        }
+    }
+
+    @Test func `filter strip starts with only the primary and applied filters`() {
+        let strip = FilterStrip(more: Text("More filters"), fewer: Text("Fewer filters")) { expanded in
+            Text("State").frame(width: 90, height: 24)
+            if expanded {
+                Text("Owner").frame(width: 90, height: 24)
+            }
+        }
+        let size = renderSize(strip.frame(width: 160))
+        #expect((size?.height ?? 0) > 0)
+        #expect((size?.height ?? .infinity) < 56)
+    }
+
     @Test func `avatar circle renders`() {
         expectRenders(AvatarCircle(label: "Jane Doe"), "AvatarCircle with a name")
         // Empty label falls back to "?" — still must render.
